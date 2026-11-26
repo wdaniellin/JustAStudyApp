@@ -1,17 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import "./App.css";
 import { getCurrentWindow } from "@tauri-apps/api/window"; //import lets changing of window
 import clickSound from "./assets/click.mp3"; //.mp3
 import finishSound from "./assets/timerFinish.mp3"; //.mp3
 import crumpleSound from "./assets/crumple.mp3"; //.mp3
+import neverGiveUpSound from "./assets/NEVER_GIVE_UP.mp3"; //.mp3
+import neverGiveUpButton from "./assets/neverGiveUpCropped.jpg"; //png
+import neverGiveUpImg from "./assets/neverGiveUp!.png"; //png
 
 
 
 function App() {
   
   //Timer states
-  const [minutes, setMinutes] = useState<number>(30);
-  const [seconds, setSeconds] = useState<number>(0);
   const [isActive, setIsActive] = useState<boolean>(false);
   const [isBreakMode, setIsBreakMode] = useState<boolean>(false);
   const [isMenuOpen, setIsMenuOpen] = useState<boolean>(false);
@@ -20,15 +21,43 @@ function App() {
   const [isClickMuted, setIsClickMuted] = useState<boolean>(false); //use for all soundfx
   const [isFinishMuted, setIsFinishMuted] = useState<boolean>(false); //use for the finish sound
 
-  //allow input for minutes, seconds
-  const [config, setConfig] = useState({ focusMin: 30, focusSec: 0, breakMin: 5, breakSec: 0});
+  //allow input for minutes, seconds, stores last entered value for time
+  //otherwise use default values of 30 minutes and 5 minutes for focus and break respectively
+  const [config, setConfig] = useState(() => {
+    const saved = localStorage.getItem("studyAppConfig");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return { focusMin: 30, focusSec: 0, breakMin: 5, breakSec: 0 };
+      }
+    }
+    return { focusMin: 30, focusSec: 0, breakMin: 5, breakSec: 0 };
+  });
+
+  //init minutes and seconds according to the values stored in the config
+  const [minutes, setMinutes] = useState<number>(config.focusMin);
+  const [seconds, setSeconds] = useState<number>(config.focusSec);
+
+  //store config files in a JSON, so can read from it anytime app is loaded again
+  useEffect(() => {
+  localStorage.setItem("studyAppConfig", JSON.stringify(config));
+  }, [config]);
+
+  //same as above, store themes
+  const [theme, setTheme] = useState<string>(() => {
+    return localStorage.getItem("studyAppTheme") || "default";
+  });
+
+  useEffect(() => {
+    localStorage.setItem("studyAppTheme", theme);
+  }, [theme]);
 
   /*Main function that handles countdown, as well as changing the title of window
   (tab) depending on the remaining time left on the timer when active,
    using useEffect(), build into react)*/
   useEffect(() => {
     
-
     //declare string out of the remaining time
     const timeString = `${formatTime(minutes)}:${formatTime(seconds)}`;
     let newTitle = ''; //make empty string
@@ -91,6 +120,23 @@ function App() {
     return () => clearInterval(interval);
   }, [isActive, minutes, seconds, isBreakMode, config]);
 
+  //method for toggling timer with spacebar
+  useEffect(() => {
+  const handleKeyDown = (e: KeyboardEvent) => {
+    // Ignore if user is typing in an input field or if the options menu is open
+    const target = e.target as HTMLElement;
+    if (target.tagName === "INPUT" || isMenuOpen) return;
+
+    if (e.code === "Space") {
+      e.preventDefault(); // Prevents spacebar from clicking a focused button twice
+      playClick();
+      setIsActive((prev) => !prev);
+    }
+  };
+
+  window.addEventListener("keydown", handleKeyDown);
+  return () => window.removeEventListener("keydown", handleKeyDown);
+}, [isMenuOpen, isClickMuted]);
 
   //method for toggling states
   const toggleTimer = () => setIsActive(!isActive);
@@ -150,12 +196,41 @@ function App() {
     audio.play().catch((err) => console.log("Audio blocked until interaction:", err));
   };
 
+  //never give up sound effect, and pop up effect
+  const nguAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [nguPops, setNguPops] = useState<number[]>([]);
 
+  const playNeverGiveUp = () => {
+    if (!nguAudioRef.current) {
+      nguAudioRef.current = new Audio(neverGiveUpSound);
+    }
+    nguAudioRef.current.pause();
+    nguAudioRef.current.currentTime = 0;
+    nguAudioRef.current.volume = 0.7;
+    nguAudioRef.current.play().catch((err) => console.log("Audio blocked until interaction:", err));
+
+    //Spawn a floating text pop-up
+    const id = Date.now() + Math.random();
+    setNguPops((prev) => [...prev, id]);
+    setTimeout(() => {
+      setNguPops((prev) => prev.filter((popId) => popId !== id));
+    }, 1200);
+  };
+  
   //yay actual html part
+  //html styling part that makes up the app interface, menu etc.
   //clean up the options screen heavily after
   return (
     
+    
     <div className={`appContainer ${isBreakMode ? "break-theme" : "study-theme"}`}>
+        {/* Background image layer for the Never Give Up theme && for future themes */}
+        {theme === "never-give-up" && (
+        <div
+          className="theme-bg-overlay"
+          style={{ backgroundImage: `url(${neverGiveUpImg})` }}
+        />
+        )}
 
       {/*options menu overlay first bc it goes before the rest of the site */}
       <div className={`options-overlay ${isMenuOpen ? "menu-active" : ""}`}>
@@ -309,26 +384,70 @@ function App() {
                     </div>
                   </div>
                 </div>
-                
-
-                
               )}
 
+              {/*for theming tab, later split this into separate, or as part of an options component*/}
               {activeTab === "themes" && (
-                <div className="settings-panel-fade-in empty-panel-text">
-                  Theme settings coming soon...
+                <div className="settings-panel-fade-in">
+                  <div className="setting-row">
+                    <label className="setting-label">Default Dark</label>
+                    <div className="setting-inputs-wrapper">
+                      <button
+                        className={`theme-select-btn ${theme === "default" ? "selected" : ""}`}
+                        onClick={() => {
+                          playClick();
+                          setTheme("default");
+                        }}
+                      >
+                        {theme === "default" ? "Active" : "Select"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="settings-panel-row-divider"></div>
+
+                  <div className="setting-row">
+                    <label className="setting-label">Never Give Up!!</label>
+                    <div className="setting-inputs-wrapper">
+                      <button
+                        className={`theme-select-btn ${theme === "never-give-up" ? "selected" : ""}`}
+                        onClick={() => {
+                          playClick();
+                          setTheme("never-give-up");
+                        }}
+                      >
+                        {theme === "never-give-up" ? "Active" : "Select"}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
               {activeTab === "credits" && (
 
-                <div className="settings-panel-fade-in empty-panel-text">
-                  {/*change text formatting later lol*/}
-                  Created as a week-long summer project using React and Tauri. UI designed 
-                  on figma. Fully open-source.
-                  
-                  Check out my github <a href="https://github.com/cryogopher" target = "_blank"> @cryogopher</a>!! - by Daniel L.
-                  Version: 0.1v
+                <div className="settings-panel-fade-in credits-panel">
+                  <p className="credits-bio">
+                    Created as a week-long summer project using React and Tauri. UI designed on Figma. Fully open-source.
+                    TD: split components into separate tsx files instead of just app.tsx
+                  </p>
+
+                  <div className="credits-changelog">
+                    <div className="changelog-header">Changelog — v0.11 (Nov. 26/26)</div>
+                    <p>
+                      Saves time settings upon exit, added pausing/unpausing with space bar, and nevergiveup theme!
+                    </p>
+                  </div>
+
+                  <div className="credits-footer">
+                    <p>
+                      Check out my GitHub:{" "}
+                      <a href="https://github.com/wdaniellin" target="_blank" rel="noreferrer">
+                        @wdaniellin
+                      </a>{" "}
+                      — by Daniel L.
+                    </p>
+                    <span className="version-badge">Version 0.11</span>
+                  </div>
                 </div>
               )}
             </div>
@@ -378,11 +497,33 @@ function App() {
         </div>
       </div>
 
+      {/* Side motivational button + floating text animation */}
+      {theme === "never-give-up" && (
+        <div className={`ngu-side-wrapper ${isActive ? "faded-out" : ""}`}>
+          {nguPops.map((id) => (
+            <span key={id} className="ngu-pop-text">
+              NEVER GIVE UP!!
+            </span>
+          ))}
+          <button
+            className="controlButton ngu-side-btn"
+            onClick={playNeverGiveUp}
+            title="Never Give Up!!"
+          >
+            <img
+              src={neverGiveUpButton}
+              alt="Never Give Up!!"
+              className="ngu-btn-img"
+            />
+          </button>
+        </div>
+      )}
+
       {/*credits text (on left) */}
       <div className={`branding ${isActive ? "faded-out" : ""}`}>
         JustAStudyApp
-        <span className="author">Daniel L.</span>
-      </div>
+        <span className="author">wdaniellin</span>
+        </div>
 
       {/*options button*/}
       <div className={`optionsContainer ${isActive ? "faded-out" : ""}`}>
